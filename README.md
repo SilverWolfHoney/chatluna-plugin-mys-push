@@ -1,5 +1,15 @@
 # mys-push 使用说明
 
+## 安装
+
+在 ChatLuna 控制台的「市场」搜索 `@silverwolfhoney/chatluna-mys-push` 安装，或：
+
+```bash
+chatluna add @silverwolfhoney/chatluna-mys-push
+```
+
+如果作为本地插件使用，把 `index.ts` + `package.json` 放进 `data/chatluna/plugins/mys-push/`，并在 `node_modules` 建软链即可。
+
 ## 四个分类的区别（订阅前先看这里）
 
 | 分类 | 说明 |
