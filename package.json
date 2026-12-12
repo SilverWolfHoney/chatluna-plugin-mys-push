@@ -1,0 +1,10 @@
+{
+  "name": "mys-push",
+  "version": "0.0.0",
+  "description": "米游社官方公告/新闻推送（崩坏：星穹铁道），支持 QQ 群 / 私聊 / 腾讯频道发帖。分类说明见 README。",
+  "main": "index.ts",
+  "chatluna": {
+    "local": true
+  },
+  "type": "module"
+}
