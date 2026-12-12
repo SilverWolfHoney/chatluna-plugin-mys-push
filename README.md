@@ -1,64 +1,79 @@
-# mys-push 使用说明
+# chatluna-mys-push
+
+米游社官方公告 / 新闻推送，支持 QQ 群、QQ 私聊和腾讯频道帖子。
+
+- 支持《崩坏：星穹铁道》《原神》《绝区零》《崩坏3》
+- 按游戏 + 分类订阅，每轮限量，按条目 ID 去重
+- 每个分类可独立配置推送目标（群 / 私聊 / 频道），互不影响
+- 频道帖子用长贴 + Markdown：标题、正文段落、正文图、封面图、可点链接都会保留
 
 ## 安装
-
-在 ChatLuna 控制台的「市场」搜索 `@silverwolfhoney/chatluna-mys-push` 安装，或：
 
 ```bash
 chatluna add @silverwolfhoney/chatluna-mys-push
 ```
 
-如果作为本地插件使用，把 `index.ts` + `package.json` 放进 `data/chatluna/plugins/mys-push/`，并在 `node_modules` 建软链即可。
+也可以在 ChatLuna 控制台的「市场」搜索 `chatluna-mys-push`。
 
-## 四个分类的区别（订阅前先看这里）
+## 分类说明（订阅前先看）
 
 | 分类 | 说明 |
 |---|---|
 | **最新（news-all）** | 聚合频道，包含新闻、公告、活动的全部内容。想一次全收就只开这个。 |
-| **新闻（news）** | 版本 PV、专题展示页、EP、角色/剧情介绍等资讯类内容。 |
+| **新闻（news）** | 版本 PV、专题展示页、EP、角色/剧情介绍等资讯。 |
 | **公告（notice）** | 跃迁概率公示、商店上新、活动规则、维护/更新公告等。 |
 | **活动（activity）** | 激励计划、听歌领星琼、线上/线下活动等。 |
 
-> 同一条内容可能同时出现在「最新」和某个具体分类里。插件按条目 ID 去重，不会重复推送；但全开会占用每轮推送名额，建议只开「最新」，或按需只开一个具体分类。
+> 同一条内容可能同时出现在「最新」和具体分类里，插件按条目 ID 去重不会重复推；但全开会占用每轮名额，建议只开「最新」或按需选一个分类。
 >
-> 崩坏3 分类多一个「资讯（info）」。原神/绝区零的分类名称略有不同，以插件内下拉框为准。
+> 崩坏3 多一个「资讯（info）」分类，原神/绝区零的分类名称略有不同，以插件内下拉框为准。
 
-## 支持的游戏
+## 配置
 
-| 配置项 | 游戏 | 说明 |
-|---|---|---|
-| `HSR` | 崩坏：星穹铁道 | 最新 / 新闻 / 公告 / 活动 |
-| `GI` | 原神 | 最新 / 新闻 / 公告 / 活动 |
-| `ZZZ` | 绝区零 | 最新 / 新闻 / 公告 / 活动 |
-| `HI3` | 崩坏3 | 最新 / 新闻 / 公告 / 活动 / 资讯 |
+每个游戏是一个列表，每项是一个订阅分类，分类下再配推送目标：
 
-## 配置结构
-
-每个游戏是一个可增删的列表，每项是一个订阅分类，分类下面再配推送目标：
-
-```
-订阅设置
-  HSR  [添加一项]
-    ├ category   分类（最新/新闻/公告/活动）
-    ├ enabled    是否启用
-    └ targets
-        ├ groups     [添加一项]  → QQ 群号 + 开关
-        ├ privates   [添加一项]  → QQ 号 + 开关
-        └ channels   [添加一项]  → 频道名 + 板块名 + 开关
-  GI / ZZZ / HI3 同理
+```yaml
+HSR:
+  - category: news-all        # 分类
+    enabled: true
+    targets:
+      groups:
+        - id: '123456789'     # QQ 群号
+      privates:
+        - id: '123456'        # QQ 号
+      channels:
+        - id: 你的频道名或频道号
+          channelName: 板块名
 ```
 
-- **每轮上限**：一次最多推送几条，防止刷屏，默认 3 条。
-- **首次订阅**：新加的分类默认只推之后的新内容；打开 `pushExisting` 才会补推当前列表里的历史条目。
-- **频道帖子**：用 `tencent-channel-cli` 发**长贴 + Markdown**，标题、正文段落、正文图、封面图、可点链接都会保留；封面与正文首图重复时自动去重。
-- **频道设置**：`channelCliPath` 是 CLI 路径，全局共用，需先登录。
+默认列表为空，需要手动添加。其他设置：
+
+| 项 | 说明 |
+|---|---|
+| `intervalMinutes` | 轮询间隔，默认 15 分钟 |
+| `maxPerRound` | 每轮最多推几条，默认 3，防刷屏 |
+| `pushExisting` | 首次订阅是否补推历史，默认只推新内容 |
+| `withImage` | 是否附带图片（封面 + 正文图） |
+| `template` | QQ 消息模板，变量：`{{title}} {{intro}} {{link}} {{category}} {{game}} {{date}}` |
+| `channelCliPath` | `tencent-channel-cli` 路径，全局共用 |
 
 ## 命令
 
-- `mys-push.test`：找出当前群/私聊里**配置了目标的所有订阅**，逐个推一条最新内容到当前会话（不经过其他目标），用来快速看排版。
-- `mys-push.test.all`：按配置把每个游戏的最新一条**推送到所有配置目标**（群/私聊/频道帖子），用来验证整条链路。
+| 命令 | 作用 |
+|---|---|
+| `mys-push.test` | 找出当前群/私聊里配置了目标的所有订阅，逐个推一条到当前会话 |
+| `mys-push.test.all` | 每个游戏的最新一条，推送到所有配置目标 |
 
 ## 依赖
 
-- 推送 QQ 群/私聊需要 onebot 适配器在线。
-- 推送频道帖子需要先安装并登录 `tencent-channel-cli`（`tencent-channel-cli login`），并在配置里填对路径。
+- 群/私聊推送：需要 onebot 适配器在线
+- 频道推送：需要安装并登录 `tencent-channel-cli`（`tencent-channel-cli login`）
+
+## 致谢
+
+- 米游社接口与各游戏频道 ID 参考自 [RSSHub](https://github.com/DIYgod/RSSHub/tree/master/lib/routes/mihoyo)（MIT）
+- 运行于 [ChatLuna v2](https://chatluna.chat/)，频道发帖依赖腾讯官方 `tencent-channel-cli`
+
+## License
+
+MIT
