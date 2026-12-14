@@ -471,13 +471,16 @@ export function apply(ctx, config) {
           logger.info('已建立基线（' + key + '），' + list.length + ' 条历史内容不推送')
           continue
         }
-        const fresh = list.filter((item) => !seen.has(item.iInfoId))
+        // 按时间正序（最旧在前）消费，避免新内容不断插队导致旧内容永远推不到
+        const fresh = list
+          .filter((item) => !seen.has(item.iInfoId))
+          .reverse()
         for (const item of fresh) {
-          if (pushedThisRound < maxPerRound) {
-            await pushToTargets(item, gameId, sub.targets)
-            pushedThisRound++
-          }
+          // 达到每轮上限就停，剩余的留给下一轮，不标记已读（避免丢内容）
+          if (pushedThisRound >= maxPerRound) break
+          await pushToTargets(item, gameId, sub.targets)
           seen.add(item.iInfoId)
+          pushedThisRound++
           updated = true
         }
       }
