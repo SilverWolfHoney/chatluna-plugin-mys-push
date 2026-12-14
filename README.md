@@ -13,7 +13,7 @@
 chatluna add chatluna-plugin-mys-push
 ```
 
-也可以在 ChatLuna 控制台的「市场」搜索 `chatluna-mys-push`。
+也可以在 ChatLuna 控制台的「市场」搜索 `chatluna-plugin-mys-push`。
 
 ## 分类说明（订阅前先看）
 
