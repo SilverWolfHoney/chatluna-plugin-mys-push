@@ -1,5 +1,5 @@
 {
-  "name": "@silverwolfhoney/chatluna-mys-push",
+  "name": "chatluna-plugin-mys-push",
   "version": "0.1.1",
   "description": "米游社官方公告/新闻推送（HSR / 原神 / 绝区零 / 崩坏3），支持 QQ 群、私聊与腾讯频道帖子",
   "main": "lib/index.js",
@@ -10,12 +10,28 @@
   ],
   "license": "MIT",
   "keywords": [
-    "chatluna",
     "chatluna-plugin",
+    "chatluna",
     "miyoushe",
     "mihoyo",
     "news"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SilverWolfHoney/chatluna-plugin-mys-push.git"
+  },
+  "homepage": "https://github.com/SilverWolfHoney/chatluna-plugin-mys-push",
+  "bugs": {
+    "url": "https://github.com/SilverWolfHoney/chatluna-plugin-mys-push/issues"
+  },
+  "cordis": {
+    "service": {
+      "optional": [
+        "koishi",
+        "timer"
+      ]
+    }
+  },
   "peerDependencies": {
     "@chatluna/core": "*",
     "koishi": "*"

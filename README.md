@@ -10,7 +10,7 @@
 ## 安装
 
 ```bash
-chatluna add @silverwolfhoney/chatluna-mys-push
+chatluna add chatluna-plugin-mys-push
 ```
 
 也可以在 ChatLuna 控制台的「市场」搜索 `chatluna-mys-push`。
