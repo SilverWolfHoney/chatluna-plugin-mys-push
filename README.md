@@ -51,7 +51,7 @@ HSR:
 | 项 | 说明 |
 |---|---|
 | `intervalMinutes` | 轮询间隔，默认 15 分钟 |
-| `maxPerRound` | 每轮最多推几条，默认 3，防刷屏 |
+| `maxPerRound` | 每轮最多推几条，默认 3，防刷屏；`0` 表示不限制 |
 | `pushExisting` | 首次订阅是否补推历史，默认只推新内容 |
 | `withImage` | 是否附带图片（封面 + 正文图） |
 | `template` | QQ 消息模板，变量：`{{title}} {{intro}} {{link}} {{category}} {{game}} {{date}}` |

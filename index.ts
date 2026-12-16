@@ -144,8 +144,8 @@ export const Config = Schema.intersect([
       .description('首次订阅某分类时是否推送历史条目（默认只推之后的新内容）'),
     maxPerRound: Schema.number()
       .default(3)
-      .description('每轮最多推送几条（避免一次刷屏）')
-      .min(1)
+      .description('每轮最多推送几条（0 表示不限制）')
+      .min(0)
       .max(10)
       .step(1),
     withImage: Schema.boolean().default(true).description('是否附带图片（封面 + 正文图）'),
@@ -448,7 +448,8 @@ export function apply(ctx, config) {
     const baselines = new Set(store.baselines || [])
     let updated = false
     let pushedThisRound = 0
-    const maxPerRound = Math.max(1, Number(cfg.maxPerRound) || 3)
+    const rawMax = cfg.maxPerRound === undefined || cfg.maxPerRound === null ? 3 : Number(cfg.maxPerRound)
+    const maxPerRound = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : Infinity
 
     for (const gameId of Object.keys(GAMES)) {
       const subs = Array.isArray(cfg[gameId]) ? cfg[gameId] : []
