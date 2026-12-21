@@ -426,78 +426,80 @@ export function apply(ctx, config) {
     ctx.on('dispose', () => clearInterval(timer))
   }
 
-  ctx.on('internal/session', (session) => {
-    if (session.type !== 'message-created') return
-    const text = String(session.content || '').trim()
-    if (text === 'mys-push.test.all' || text === '/mys-push.test.all') {
-      const pending = []
-      for (const gameId of Object.keys(GAMES)) {
-        const found = (cfg[gameId] || []).find((item) => {
-          if (!item || item.enabled === false) return false
-          const t = item.targets || {}
-          const count = (t.groups || []).length + (t.privates || []).length + (t.channels || []).length
-          return count > 0 && Array.isArray(item.categories) && item.categories.length > 0
-        })
-        if (found) pending.push({ gameId, categories: found.categories, targets: found.targets })
+  const runTestAll = async (session) => {
+    const pending = []
+    for (const gameId of Object.keys(GAMES)) {
+      const found = (cfg[gameId] || []).find((item) => {
+        if (!item || item.enabled === false) return false
+        const t = item.targets || {}
+        const count = (t.groups || []).length + (t.privates || []).length + (t.channels || []).length
+        return count > 0 && Array.isArray(item.categories) && item.categories.length > 0
+      })
+      if (found) pending.push({ gameId, categories: found.categories, targets: found.targets })
+    }
+    if (!pending.length) {
+      session.send('没有配置推送目标')
+      return
+    }
+    let ok = 0
+    for (const task of pending) {
+      try {
+        const list = await fetchList(task.gameId, task.categories[0])
+        if (!list.length) continue
+        await pushToTargets(list[0], task.gameId, task.categories[0], task.targets)
+        ok++
+      } catch (error) {
+        logger.warn('测试推送 ' + task.gameId + ' 失败: ' + String(error).slice(0, 150))
       }
-      if (!pending.length) {
-        session.send('没有配置推送目标')
-        return
+    }
+    session.send('已推送 ' + ok + '/' + pending.length + ' 个游戏的最新内容')
+  }
+
+  const runTestCurrent = async (session) => {
+    const channel = String(session.channelId || '')
+    const isPrivate = channel.startsWith('private:')
+    const targetId = isPrivate ? channel.slice('private:'.length) : channel
+
+    const tasks = []
+    for (const gameId of Object.keys(GAMES)) {
+      for (const sub of cfg[gameId] || []) {
+        if (!sub || sub.enabled === false) continue
+        if (!Array.isArray(sub.categories) || !sub.categories.length) continue
+        const t = sub.targets || {}
+        const matched = isPrivate
+          ? (t.privates || []).some((p) => p && p.enabled !== false && String(p.id) === targetId)
+          : (t.groups || []).some((g) => g && g.enabled !== false && String(g.id) === targetId)
+        if (matched) tasks.push({ gameId, categories: sub.categories, targets: sub.targets })
       }
-      ;(async () => {
-        let ok = 0
-        for (const task of pending) {
-          try {
-            const list = await fetchList(task.gameId, task.categories[0])
-            if (!list.length) continue
-            await pushToTargets(list[0], task.gameId, task.categories[0], task.targets)
-            ok++
-          } catch (error) {
-            logger.warn('测试推送 ' + task.gameId + ' 失败: ' + String(error).slice(0, 150))
-          }
-        }
-        session.send('已推送 ' + ok + '/' + pending.length + ' 个游戏的最新内容')
-      })().catch((error) => session.send('测试失败: ' + String(error).slice(0, 150)))
+    }
+
+    if (!tasks.length) {
+      session.send('当前会话没有配置订阅目标')
       return
     }
 
-    if (text === 'mys-push.test' || text === '/mys-push.test') {
-      const channel = String(session.channelId || '')
-      const isPrivate = channel.startsWith('private:')
-      const targetId = isPrivate ? channel.slice('private:'.length) : channel
-
-      const tasks = []
-      for (const gameId of Object.keys(GAMES)) {
-        for (const sub of cfg[gameId] || []) {
-          if (!sub || sub.enabled === false) continue
-          if (!Array.isArray(sub.categories) || !sub.categories.length) continue
-          const t = sub.targets || {}
-          const matched = isPrivate
-            ? (t.privates || []).some((p) => p && p.enabled !== false && String(p.id) === targetId)
-            : (t.groups || []).some((g) => g && g.enabled !== false && String(g.id) === targetId)
-          if (matched) tasks.push({ gameId, categories: sub.categories, targets: sub.targets })
-        }
+    let ok = 0
+    for (const task of tasks) {
+      try {
+        const list = await fetchList(task.gameId, task.categories[0])
+        if (!list.length) continue
+        await session.send(buildElements(list[0], task.gameId, task.categories[0]))
+        ok++
+      } catch (error) {
+        logger.warn('测试发送 ' + task.gameId + ' 失败: ' + String(error).slice(0, 150))
       }
-
-      if (!tasks.length) {
-        session.send('当前会话没有配置订阅目标')
-        return
-      }
-
-      ;(async () => {
-        let ok = 0
-        for (const task of tasks) {
-          try {
-            const list = await fetchList(task.gameId, task.categories[0])
-            if (!list.length) continue
-            await session.send(buildElements(list[0], task.gameId, task.categories[0]))
-            ok++
-          } catch (error) {
-            logger.warn('测试发送 ' + task.gameId + ' 失败: ' + String(error).slice(0, 150))
-          }
-        }
-        session.send('已推送 ' + ok + ' 条到当前会话')
-      })().catch((error) => session.send('测试失败: ' + String(error).slice(0, 150)))
     }
-  })
+    session.send('已推送 ' + ok + ' 条到当前会话')
+  }
+
+  if (typeof ctx.command === 'function') {
+    ctx.command('mys-push.test', '推送到当前会话').action(async ({ session }) => {
+      if (!session) return
+      await runTestCurrent(session)
+    })
+    ctx.command('mys-push.test.all', '推送到所有配置目标').action(async ({ session }) => {
+      if (!session) return
+      await runTestAll(session)
+    })
+  }
 }
