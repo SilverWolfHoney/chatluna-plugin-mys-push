@@ -21,6 +21,12 @@ const CATEGORY_TYPES = {}
 for (const item of CATEGORIES) CATEGORY_TYPES[item.id] = item.type
 
 const API_BASE = 'https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList'
+const DETAIL_API = 'https://bbs-api.miyoushe.com/post/wapi/getPostFull?post_id='
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+const TITLE_MAX = 30
+const CONTENT_MAX = 10000
+const IMAGE_MAX = 50
 
 function gameArraySchema() {
   return Schema.array(
@@ -172,6 +178,37 @@ function itemImages(item) {
   return urls
 }
 
+function htmlToMarkdown(html, offset = 0) {
+  const images = []
+  const markdown = String(html || '')
+    .replace(/<img[^>]*src="([^"]+)"[^>]*>/gi, (_, src) => {
+      images.push(src)
+      return '[(0,' + (offset + images.length - 1) + ')](@img)'
+    })
+    .replace(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, text) => {
+      const label = String(text).replace(/<[^>]+>/g, '').trim() || href
+      return '[' + label + '](' + href + ')'
+    })
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n\n')
+    .replace(/<strong[^>]*>|<\/strong>|<b[^>]*>|<\/b>/gi, '**')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return { markdown, images }
+}
+
+function truncateTitle(title) {
+  const text = String(title || '')
+  return text.length > TITLE_MAX ? text.slice(0, TITLE_MAX - 1) + '…' : text
+}
+
 export function apply(ctx, config) {
   const cfg = Object.assign({}, DEFAULTS, config || {})
 
@@ -226,21 +263,62 @@ export function apply(ctx, config) {
       .sort((a, b) => b.createdAt - a.createdAt)
   }
 
-  const buildText = (item, gameId, category) => {
+  const detailCache = new Map()
+  const fetchDetail = async (item) => {
+    if (detailCache.has(item.id)) return detailCache.get(item.id)
+    try {
+      const response = await fetch(DETAIL_API + item.id, {
+        headers: {
+          'User-Agent': UA,
+          Referer: item.link,
+          Accept: 'application/json'
+        },
+        signal: AbortSignal.timeout(20000)
+      })
+      if (!response.ok) throw new Error('HTTP ' + response.status)
+      const data = await response.json()
+      if (!data || data.retcode !== 0) throw new Error('接口返回异常: ' + ((data && data.message) || 'unknown'))
+      const post = data.data && data.data.post && data.data.post.post
+      const detail = post
+        ? { content: post.content || '', images: Array.isArray(post.images) ? post.images : [] }
+        : null
+      if (detailCache.size >= 500) detailCache.clear()
+      detailCache.set(item.id, detail)
+      return detail
+    } catch (error) {
+      logger.warn('获取正文失败(' + item.id + '): ' + String(error).slice(0, 120))
+      if (detailCache.size >= 500) detailCache.clear()
+      detailCache.set(item.id, null)
+      return null
+    }
+  }
+
+  const buildText = async (item, gameId, category, withContent = true) => {
     const game = GAMES[gameId] || GAMES.HSR
     const label = (CATEGORIES.find((c) => c.id === category) || {}).label || ''
-    return String(cfg.template || '{{title}}')
-      .replace(/\\n/g, '\n')
+    const tpl = String(cfg.template || '{{title}}').replace(/\\n/g, '\n')
+    let content = ''
+    if (withContent && tpl.indexOf('{{content}}') >= 0) {
+      const detail = await fetchDetail(item)
+      if (detail && detail.content) {
+        content = htmlToMarkdown(detail.content, 0)
+          .markdown.replace(/\[\(0,\d+\)\]\(@img\)/g, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      }
+    }
+    return tpl
       .replaceAll('{{title}}', item.title || '')
       .replaceAll('{{intro}}', '')
+      .replaceAll('{{content}}', () => content)
       .replaceAll('{{link}}', item.link || '')
       .replaceAll('{{category}}', label)
       .replaceAll('{{game}}', game.name)
       .replaceAll('{{date}}', formatTime(item.createdAt))
   }
 
-  const buildElements = (item, gameId, category) => {
-    const elements = [h('text', { content: buildText(item, gameId, category) })]
+  const buildElements = async (item, gameId, category, withContent = true) => {
+    const elements = [h('text', { content: await buildText(item, gameId, category, withContent) })]
     if (cfg.withImage) {
       const images = itemImages(item)
       if (images.length) elements.push(h('image', { url: images[0] }))
@@ -277,12 +355,43 @@ export function apply(ctx, config) {
       )
       if (!channel) throw new Error('未找到板块 ' + ch.channelName)
 
-      const urls = cfg.withImage ? itemImages(item) : []
+      const detail = await fetchDetail(item)
+      const parsed = detail && detail.content ? htmlToMarkdown(detail.content, 0) : null
+      let urls = []
       let body = ''
-      for (let index = 0; index < urls.length; index++) {
-        body += '[(0,' + index + ')](@img)\n'
+
+      if (parsed && parsed.markdown) {
+        urls = parsed.images.slice()
+        if (!urls.length && cfg.withImage) urls = itemImages(item)
+        if (urls.length > IMAGE_MAX) urls = urls.slice(0, IMAGE_MAX)
+        body = parsed.markdown
+        if (urls.length >= IMAGE_MAX) {
+          body = body.replace(/\[\(0,(\d+)\)\]\(@img\)/g, (whole, n) =>
+            Number(n) < IMAGE_MAX ? whole : ''
+          )
+        }
+        if (parsed.images.length === 0 && urls.length) {
+          let prefix = ''
+          for (let index = 0; index < urls.length; index++) {
+            prefix += '[(0,' + index + ')](@img)\n'
+          }
+          body = prefix + body
+        }
+        if (body.length > CONTENT_MAX - 60) {
+          body = ''
+        } else {
+          body += '\n\n[查看原文](' + item.link + ')'
+        }
       }
-      body += '\n[查看原文](' + item.link + ')'
+
+      if (!body) {
+        // 降级：标题 + 图片 + 链接（正文取不到或超长）
+        urls = cfg.withImage ? itemImages(item).slice(0, IMAGE_MAX) : []
+        for (let index = 0; index < urls.length; index++) {
+          body += '[(0,' + index + ')](@img)\n'
+        }
+        body += '\n[查看原文](' + item.link + ')'
+      }
 
       const files = []
       for (let index = 0; index < urls.length; index++) {
@@ -301,6 +410,7 @@ export function apply(ctx, config) {
         }
       }
 
+      const title = truncateTitle(item.title)
       const args = [
         'feed',
         'publish-feed',
@@ -309,9 +419,9 @@ export function apply(ctx, config) {
         '--channel-id',
         String(channel.channel_id),
         '--title',
-        item.title,
+        title,
         '--markdown-content',
-        body.slice(0, 9000),
+        body,
         '--json'
       ]
       for (const file of files) args.splice(args.length - 1, 0, '--image', file)
@@ -328,17 +438,28 @@ export function apply(ctx, config) {
   }
 
   const pushToTargets = async (item, gameId, category, targets) => {
-    const elements = buildElements(item, gameId, category)
     const bots = getBots(ctx)
     const bot = bots.find((b) => b.platform === 'onebot') || bots[0]
     const t = targets || {}
 
+    const sendWithFallback = async (channelId, label) => {
+      if (!bot) throw new Error('没有可用的 bot')
+      try {
+        const elements = await buildElements(item, gameId, category, true)
+        await bot.sendMessage(channelId, elements)
+        logger.info(label + ' 推送成功: ' + item.title)
+      } catch (error) {
+        logger.warn(label + ' 推送失败，降级重试: ' + String(error).slice(0, 150))
+        const fallback = await buildElements(item, gameId, category, false)
+        await bot.sendMessage(channelId, fallback)
+        logger.info(label + ' 降级推送成功: ' + item.title)
+      }
+    }
+
     for (const group of t.groups || []) {
       if (!group || group.enabled === false || !group.id) continue
       try {
-        if (!bot) throw new Error('没有可用的 bot')
-        await bot.sendMessage(String(group.id), elements)
-        logger.info('群 ' + group.id + ' 推送成功: ' + item.title)
+        await sendWithFallback(String(group.id), '群 ' + group.id)
       } catch (error) {
         logger.warn('群 ' + group.id + ' 推送失败: ' + String(error).slice(0, 200))
       }
@@ -347,9 +468,7 @@ export function apply(ctx, config) {
     for (const priv of t.privates || []) {
       if (!priv || priv.enabled === false || !priv.id) continue
       try {
-        if (!bot) throw new Error('没有可用的 bot')
-        await bot.sendMessage('private:' + priv.id, elements)
-        logger.info('私聊 ' + priv.id + ' 推送成功: ' + item.title)
+        await sendWithFallback('private:' + priv.id, '私聊 ' + priv.id)
       } catch (error) {
         logger.warn('私聊 ' + priv.id + ' 推送失败: ' + String(error).slice(0, 200))
       }
@@ -483,7 +602,12 @@ export function apply(ctx, config) {
       try {
         const list = await fetchList(task.gameId, task.categories[0])
         if (!list.length) continue
-        await session.send(buildElements(list[0], task.gameId, task.categories[0]))
+        const item = list[0]
+        try {
+          await session.send(await buildElements(item, task.gameId, task.categories[0], true))
+        } catch {
+          await session.send(await buildElements(item, task.gameId, task.categories[0], false))
+        }
         ok++
       } catch (error) {
         logger.warn('测试发送 ' + task.gameId + ' 失败: ' + String(error).slice(0, 150))
