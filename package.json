@@ -1,6 +1,6 @@
 {
   "name": "chatluna-plugin-mys-push",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "米游社官方公告/新闻推送（HSR / 原神 / 绝区零 / 崩坏3），支持 QQ 群、私聊与腾讯频道帖子",
   "main": "lib/index.js",
   "type": "module",

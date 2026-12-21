@@ -1,11 +1,12 @@
 # chatluna-mys-push
 
-米游社官方公告 / 新闻推送，支持 QQ 群、QQ 私聊和腾讯频道帖子。
+米游社官方公告 / 活动 / 资讯推送，支持 QQ 群、QQ 私聊和腾讯频道帖子。
 
+- 数据源：米游社官方帖接口（`getNewsList`）
 - 支持《崩坏：星穹铁道》《原神》《绝区零》《崩坏3》
-- 按游戏 + 分类订阅，每轮限量，按条目 ID 去重
-- 每个分类可独立配置推送目标（群 / 私聊 / 频道），互不影响
-- 频道帖子用长贴 + Markdown：标题、正文段落、正文图、封面图、可点链接都会保留
+- 每个游戏一个订阅项，分类可多选（公告 / 活动 / 资讯）
+- 每个订阅项可独立配置推送目标（群 / 私聊 / 频道）
+- 按帖子 ID 去重，每轮限量，超限留到下一轮
 
 ## 安装
 
@@ -15,32 +16,29 @@ chatluna add chatluna-plugin-mys-push
 
 也可以在 ChatLuna 控制台的「市场」搜索 `chatluna-plugin-mys-push`。
 
-## 分类说明（订阅前先看）
+## 分类说明
 
 | 分类 | 说明 |
 |---|---|
-| **最新（news-all）** | 聚合频道，包含新闻、公告、活动的全部内容。想一次全收就只开这个。 |
-| **新闻（news）** | 版本 PV、专题展示页、EP、角色/剧情介绍等资讯。 |
-| **公告（notice）** | 跃迁概率公示、商店上新、活动规则、维护/更新公告等。 |
-| **活动（activity）** | 激励计划、听歌领星琼、线上/线下活动等。 |
+| **公告（notice）** | 版本更新、活动规则、概率公示、商店上新等 |
+| **活动（activity）** | 社区活动、绘画征集、米游币兑换、激励计划等 |
+| **资讯（info）** | PV、玩法说明、攻略、版本速览等 |
 
-> 同一条内容可能同时出现在「最新」和具体分类里，插件按条目 ID 去重不会重复推；但全开会占用每轮名额，建议只开「最新」或按需选一个分类。
->
-> 崩坏3 多一个「资讯（info）」分类，原神/绝区零的分类名称略有不同，以插件内下拉框为准。
+> 分类对应米游社官方帖子接口的 `type=1/2/3`。同一条内容可能同时出现在多个分类，插件按帖子 ID 去重，不会重复推送。
 
 ## 配置
 
-每个游戏是一个列表，每项是一个订阅分类，分类下再配推送目标：
+每个游戏是一个列表，每项是一个订阅，分类可多选，下面再配推送目标：
 
 ```yaml
 HSR:
-  - category: news-all        # 分类
+  - categories: [notice, activity, info]
     enabled: true
     targets:
       groups:
-        - id: '123456789'     # QQ 群号
+        - id: '123456789'      # QQ 群号
       privates:
-        - id: '123456'        # QQ 号
+        - id: '123456'         # QQ 号
       channels:
         - id: 你的频道名或频道号
           channelName: 板块名
@@ -53,9 +51,16 @@ HSR:
 | `intervalMinutes` | 轮询间隔，默认 15 分钟 |
 | `maxPerRound` | 每轮最多推几条，默认 3，防刷屏；`0` 表示不限制 |
 | `pushExisting` | 首次订阅是否补推历史，默认只推新内容 |
-| `withImage` | 是否附带图片（封面 + 正文图） |
-| `template` | QQ 消息模板，变量：`{{title}} {{intro}} {{link}} {{category}} {{game}} {{date}}` |
+| `withImage` | 是否附带图片 |
+| `template` | QQ 消息模板，变量：`{{title}} {{link}} {{category}} {{game}} {{date}}` |
 | `channelCliPath` | `tencent-channel-cli` 路径，全局共用 |
+
+## 推送内容
+
+米游社列表接口只有标题、图片和链接，没有正文：
+
+- QQ 群 / 私聊：标题 + 图片 + 链接
+- 频道帖子：标题 + 图片 + 原文链接
 
 ## 命令
 
@@ -71,7 +76,7 @@ HSR:
 
 ## 致谢
 
-- 米游社接口与各游戏频道 ID 参考自 [RSSHub](https://github.com/DIYgod/RSSHub/tree/master/lib/routes/mihoyo)（MIT）
+- 米游社接口参考自 [RSSHub](https://github.com/DIYgod/RSSHub/tree/master/lib/routes/mihoyo)（MIT）
 - 运行于 [ChatLuna v2](https://chatluna.chat/)，频道发帖依赖腾讯官方 `tencent-channel-cli`
 
 ## License
