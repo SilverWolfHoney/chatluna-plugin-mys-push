@@ -1,6 +1,6 @@
 {
   "name": "chatluna-plugin-mys-push",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "米游社官方公告 / 活动 / 资讯推送（HSR / 原神 / 绝区零 / 崩坏3），支持 QQ 群、私聊与腾讯频道帖子",
   "main": "lib/index.js",
   "exports": {
@@ -31,14 +31,40 @@
   },
   "cordis": {
     "service": {
+      "required": [
+        "koishi"
+      ],
       "optional": [
-        "koishi",
-        "timer"
+        "satori",
+        "permissions"
       ]
     }
   },
   "peerDependencies": {
-    "@chatluna/core": "*",
-    "koishi": "*"
+    "chatluna": "*",
+    "koishi": "^4.18.11"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && node --test tests/*.test.mjs",
+    "prepack": "tsc -p tsconfig.json",
+    "test:v2": "tsc -p tsconfig.json && node tests/v2-smoke.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "types": "lib/index.d.ts",
+  "dependencies": {
+    "node-html-parser": "^7.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "koishi": "npm:@koishijs/core@4.18.11",
+    "typescript": "~5.9.3"
+  },
+  "peerDependenciesMeta": {
+    "chatluna": {
+      "optional": true
+    }
   }
 }
