@@ -1,5 +1,6 @@
 import { GAMES } from './config.js'
-import type { Log, Post, Source } from './routes.js'
+import { parseVideos } from './video.js'
+import type { Log, Post, PostDetail, Source } from './routes.js'
 
 const API_BASE = 'https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList'
 const DETAIL_API = 'https://bbs-api.miyoushe.com/post/wapi/getPostFull?post_id='
@@ -12,11 +13,12 @@ type RawPost = {
   images?: unknown[]
   created_at?: number
   content?: string
+  structured_content?: unknown
 }
 type Payload = { list?: { post?: RawPost }[]; post?: { post?: RawPost }; last_id?: string | number; is_last?: boolean }
 
 export function api(signal: AbortSignal, log: Log) {
-  const details = new Map<string, string>()
+  const details = new Map<string, PostDetail>()
   async function request(url: string, referer = 'https://www.miyoushe.com/'): Promise<Payload> {
     const response = await fetch(url, {
       headers: { 'User-Agent': UA, Referer: referer, Accept: 'application/json' },
@@ -57,19 +59,22 @@ export function api(signal: AbortSignal, log: Log) {
         : String(data.last_id ?? (posts.length === 20 ? Number(cursor) + posts.length : ''))
     return { posts, next }
   }
-  async function detail(post: Post) {
+  async function detail(post: Post): Promise<PostDetail> {
     if (details.has(post.id)) return details.get(post.id)!
     try {
       const data = await request(DETAIL_API + encodeURIComponent(post.id), post.link)
-      const html = data.post?.post?.content
-      if (typeof html !== 'string') return ''
+      const raw = data.post?.post
+      const html = typeof raw?.content === 'string' ? raw.content : ''
+      const videos = parseVideos(raw?.structured_content)
+      if (typeof raw?.content !== 'string') return { html: '', videos }
+      const result: PostDetail = { html, videos }
       if (details.size >= 64) details.delete(details.keys().next().value!)
-      details.set(post.id, html)
-      return html
+      details.set(post.id, result)
+      return result
     } catch (error) {
       signal.throwIfAborted()
       log.warn('获取正文失败 ' + post.id + ' ' + String(error))
-      return ''
+      return { html: '', videos: [] }
     }
   }
   return { page, detail }

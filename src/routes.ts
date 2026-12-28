@@ -1,6 +1,7 @@
 import { GAMES, CATEGORIES } from './config.js'
 
 export type Game = keyof typeof GAMES
+export type VideoQuality = 'lowest' | '480P' | '720P' | '1080P' | 'highest'
 type Address = { id: string; enabled?: boolean; botId?: string; channelName?: string }
 type Subscription = {
   enabled?: boolean
@@ -12,6 +13,9 @@ export type Settings = Partial<Record<Game, Subscription[]>> & {
   pushExisting: boolean
   maxPerRound: number
   withImage: boolean
+  withVideo: boolean
+  videoQuality: VideoQuality
+  withVideoCover: boolean
   template: string
   channelCliPath: string
   instanceId: string
@@ -33,6 +37,19 @@ export type Source = {
   targets: Map<string, Destination>
 }
 export type Post = { id: string; title: string; createdAt: number; cover: string; images: string[]; link: string }
+export type VideoResolution = {
+  url: string
+  definition: string
+  label: string
+  width: number
+  height: number
+  bitrate: number
+  size: number
+  format: string
+  codec: string
+}
+export type Video = { id: string; duration: number; cover: string; resolutions: VideoResolution[] }
+export type PostDetail = { html: string; videos: Video[] }
 export type Log = { info: (message: string) => void; warn: (message: string) => void }
 
 export function routes(cfg: Settings) {

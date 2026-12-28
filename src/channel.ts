@@ -4,8 +4,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, delimiter, basename, resolve } from 'node:path'
-import { channelBody, reindex } from './render.js'
-import type { Post, Destination, Log } from './routes.js'
+import { channelBody, reindex, reindexVideos } from './render.js'
+import { downloadVideo, pickResolution } from './video.js'
+import type { Post, Destination, Log, PostDetail, Settings } from './routes.js'
 
 const execute = promisify(execFile)
 function executable(cli: string) {
@@ -69,9 +70,21 @@ export function channel(cli: string, signal: AbortSignal, log: Log) {
     cache.set(t.key, { ids, until: Date.now() + 600000 })
     return ids
   }
-  return async (item: Post, t: Destination, html: string, images: boolean) => {
+  return async (
+    item: Post,
+    t: Destination,
+    detail: PostDetail,
+    settings: Pick<Settings, 'withImage' | 'withVideo' | 'videoQuality' | 'withVideoCover'>
+  ) => {
     const ids = await lookup(t)
-    const { body, urls } = channelBody(item, html, images)
+    const videos = settings.withVideo ? detail.videos.slice(0, 5) : []
+    const { body, urls } = channelBody(
+      item,
+      detail.html,
+      settings.withImage,
+      videos.length,
+      settings.withVideoCover
+    )
     const dir = await mkdtemp(join(tmpdir(), 'mys-push-'))
     const indices = new Map<number, number>()
     const files: string[] = []
@@ -93,6 +106,24 @@ export function channel(cli: string, signal: AbortSignal, log: Log) {
           log.warn('图片下载失败 ' + index + ' ' + String(error))
         }
       }
+      const videoIndices = new Map<number, number>()
+      for (const [index, video] of videos.entries()) {
+        signal.throwIfAborted()
+        const resolution = pickResolution(video.resolutions, settings.videoQuality)
+        if (!resolution) {
+          log.warn('没有可用的视频清晰度 ' + index)
+          continue
+        }
+        try {
+          const file = join(dir, 'video-' + index + '.mp4')
+          await downloadVideo(resolution.url, file, signal)
+          videoIndices.set(index, videoIndices.size)
+          files.push('--video', file)
+        } catch (error) {
+          signal.throwIfAborted()
+          log.warn('视频下载失败 ' + index + ' ' + String(error))
+        }
+      }
       const chars = Array.from(item.title)
       const title = chars.length > 30 ? chars.slice(0, 29).join('') + '…' : item.title
       await run([
@@ -102,7 +133,7 @@ export function channel(cli: string, signal: AbortSignal, log: Log) {
         '--title',
         title,
         '--markdown-content',
-        reindex(body, indices),
+        reindexVideos(reindex(body, indices), videoIndices),
         ...files
       ])
     } catch (error) {

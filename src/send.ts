@@ -1,6 +1,11 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { h } from 'koishi'
 import { channel } from './channel.js'
 import { format, itemImages } from './render.js'
+import { downloadVideo, pickResolution } from './video.js'
 import type { Api } from './api.js'
 import type { Log, Settings, Post, Source, Destination } from './routes.js'
 
@@ -41,7 +46,7 @@ export function sender(ctx: Host, cfg: Settings, api: Api, signal: AbortSignal, 
   const publish = channel(cfg.channelCliPath, signal, log)
   return async (post: Post, s: Source, t: Destination, session?: Session) => {
     signal.throwIfAborted()
-    if (t.kind === 'channels') return publish(post, t, await api.detail(post), cfg.withImage)
+    if (t.kind === 'channels') return publish(post, t, await api.detail(post), cfg)
     const channelId = t.kind === 'privates' ? 'private:' + t.id : t.id
     let bot: Bot | undefined
     if (!session) {
@@ -52,30 +57,69 @@ export function sender(ctx: Host, cfg: Settings, api: Api, signal: AbortSignal, 
       if (!bot || bot.online === false || (bot.status != null && bot.status !== 1 && bot.status !== 'online'))
         throw Error('OneBot 未上线 ' + t.botId)
     }
-    const html = cfg.template.includes('{{content}}') ? await api.detail(post) : ''
-    const url = cfg.withImage ? itemImages(post)[0] : undefined
-    async function deliver(content: string, image?: string) {
-      signal.throwIfAborted()
-      const elements = [h.text(format(cfg.template, post, s, content))]
-      if (image) elements.push(h.image(image))
-      const result = session ? await session.send(elements) : await bot!.sendMessage(channelId, elements)
-      if (!Array.isArray(result) || !result.length) throw Error('适配器未返回消息 ID')
-    }
+    const detail =
+      cfg.withVideo || cfg.template.includes('{{content}}') ? await api.detail(post) : { html: '', videos: [] }
+    const html = cfg.template.includes('{{content}}') ? detail.html : ''
+    const images = cfg.withImage ? itemImages(post) : []
+    // 视频帖的 cover 是视频封面；默认附带视频时不再重复发送封面图，可用 withVideoCover 打开。
+    const image =
+      cfg.withVideo && detail.videos.length && !cfg.withVideoCover
+        ? images.find((url) => url !== post.cover)
+        : images[0]
+    let dir: string | undefined
+    let video: string | undefined
     try {
-      await deliver(html, url)
-    } catch (error) {
-      signal.throwIfAborted()
-      if (!html && !url) throw error
-      log.warn('发送失败，降级重试 ' + String(error).slice(0, 120))
-      if (html && url) {
+      const first = cfg.withVideo ? detail.videos[0] : undefined
+      const resolution = first ? pickResolution(first.resolutions, cfg.videoQuality) : undefined
+      if (resolution) {
         try {
-          await deliver('', url)
-          return
-        } catch {
+          dir = await mkdtemp(join(tmpdir(), 'mys-push-'))
+          const file = join(dir, 'video.mp4')
+          await downloadVideo(resolution.url, file, signal)
+          video = pathToFileURL(file).href
+        } catch (error) {
           signal.throwIfAborted()
+          log.warn('视频下载失败，将不附带视频 ' + String(error).slice(0, 160))
+          if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {})
+          dir = undefined
+          video = undefined
         }
       }
-      await deliver('')
+      async function deliver(content: string, img?: string, videoUrl?: string) {
+        signal.throwIfAborted()
+        const elements = [h.text(format(cfg.template, post, s, content))]
+        if (img) elements.push(h.image(img))
+        if (videoUrl) elements.push(h.video(videoUrl))
+        const result = session ? await session.send(elements) : await bot!.sendMessage(channelId, elements)
+        if (!Array.isArray(result) || !result.length) throw Error('适配器未返回消息 ID')
+      }
+      try {
+        await deliver(html, image, video)
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!html && !image && !video) throw error
+        log.warn('发送失败，降级重试 ' + String(error).slice(0, 120))
+        if (video) {
+          try {
+            await deliver(html, image)
+            return
+          } catch (retryError) {
+            signal.throwIfAborted()
+            if (!html && !image) throw retryError
+          }
+        }
+        if (html && image) {
+          try {
+            await deliver('', image)
+            return
+          } catch {
+            signal.throwIfAborted()
+          }
+        }
+        await deliver('')
+      }
+    } finally {
+      if (dir) await rm(dir, { recursive: true, force: true }).catch((e) => log.warn('临时目录清理失败 ' + String(e)))
     }
   }
 }

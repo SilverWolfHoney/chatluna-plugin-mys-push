@@ -69,6 +69,19 @@ export const Config = Schema.intersect([
       .description('首次订阅某分类时是否推送历史条目（默认只推之后的新内容）'),
     maxPerRound: Schema.number().default(3).description('每轮最多推送几条（0 表示不限制）').min(0).max(10).step(1),
     withImage: Schema.boolean().default(true).description('是否附带图片'),
+    withVideo: Schema.boolean().default(true).description('是否附带视频（仅视频帖子）'),
+    videoQuality: Schema.union([
+      Schema.const('lowest').description('最低清晰度'),
+      Schema.const('480P').description('480P'),
+      Schema.const('720P').description('720P'),
+      Schema.const('1080P').description('1080P'),
+      Schema.const('highest').description('最高清晰度')
+    ])
+      .default('480P')
+      .description('视频清晰度：选不高于该档位的最高可用档，lowest / highest 取两端'),
+    withVideoCover: Schema.boolean()
+      .default(false)
+      .description('视频帖是否附带视频封面图（默认关闭，避免与视频自带封面重复）'),
     template: Schema.string()
       .default('【{{game}}·{{category}}】{{title}}\n{{link}}')
       .description('QQ 消息模板，变量：{{title}} {{link}} {{category}} {{game}} {{date}} {{content}}')

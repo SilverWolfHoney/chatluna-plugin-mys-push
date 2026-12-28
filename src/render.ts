@@ -70,13 +70,22 @@ export function format(template: string, item: Post, s: Source, html: string) {
   return template.replace(/\\n/g, '\n').replace(/{{(\w+)}}/g, (token, key) => fields[key] ?? token)
 }
 
-export function channelBody(item: Post, html: string, withImage: boolean) {
+export function channelBody(item: Post, html: string, withImage: boolean, videoCount = 0, videoCover = false) {
   const parsed = markdown(html, withImage)
   const link = '[查看原文](' + item.link + ')'
-  const fallback = withImage ? itemImages(item).slice(0, 50) : []
+  const videos = Math.max(0, Math.min(videoCount, 5))
+  // 视频帖的 cover 是视频封面；默认随视频一起发送时不再作为图片重复发送。
+  const fallback = withImage
+    ? itemImages(item)
+        .filter((url) => !(videos && !videoCover && url === item.cover))
+        .slice(0, 50)
+    : []
   const prefix = fallback.map((_, i) => '[(0,' + i + ')](@img)\n').join('')
-  const body = (parsed.urls.length ? '' : prefix) + parsed.body + '\n\n' + link
-  if (!parsed.body || body.length > 10000) return { body: prefix + link, urls: fallback }
+  const videoBlock = videos
+    ? Array.from({ length: videos }, (_, i) => '[video:' + i + ']').join('\n') + '\n\n'
+    : ''
+  const body = (parsed.urls.length ? '' : prefix) + parsed.body + '\n\n' + videoBlock + link
+  if (!parsed.body || body.length > 10000) return { body: prefix + videoBlock + link, urls: fallback }
   return { body, urls: parsed.urls.length ? parsed.urls : fallback }
 }
 
@@ -84,4 +93,10 @@ export function reindex(body: string, indices: Map<number, number>) {
   return body.replace(/\[\(0,(\d+)\)\]\(@img\)/g, (_, n) =>
     indices.has(+n) ? '[(0,' + indices.get(+n) + ')](@img)' : ''
   )
+}
+
+export function reindexVideos(body: string, indices: Map<number, number>) {
+  return body
+    .replace(/\[video:(\d+)\]/g, (_, n) => (indices.has(+n) ? '[video:' + indices.get(+n) + ']' : ''))
+    .replace(/\n{3,}/g, '\n\n')
 }
